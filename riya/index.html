@@ -315,7 +315,7 @@ body.locked .sig.fixed{display:block}
     if(holding || p > 0){ raf = requestAnimationFrame(tick); } else { raf = 0; }
   }
   function press(e){
-    if(done) return;
+    if(done || holding) return;
     if(e && e.preventDefault) e.preventDefault();
     bgmPrime();
     holding = true; last = performance.now();
@@ -326,21 +326,28 @@ body.locked .sig.fixed{display:block}
     holding = false; pulses = 0;
     if(!done && p > .05) hint.innerHTML = 'Once more. A little longer this time.';
   }
-  seed.addEventListener('pointerdown', function(e){ try{ seed.setPointerCapture(e.pointerId); }catch(_){} press(e); });
-  seed.addEventListener('pointerup', release);
-  seed.addEventListener('pointercancel', release);
-  seed.addEventListener('lostpointercapture', release);
+  // Listen for release globally. This avoids mobile browsers cancelling a long press
+  // when pointer capture is lost as the finger moves slightly.
+  seed.addEventListener('pointerdown', press);
+  window.addEventListener('pointerup', release);
+  window.addEventListener('pointercancel', release);
   seed.addEventListener('contextmenu', function(e){ e.preventDefault(); });
   seed.addEventListener('keydown', function(e){ if((e.key===' '||e.key==='Enter') && !e.repeat){ press(e); } });
-  seed.addEventListener('keyup', function(e){ if(e.key===' '||e.key==='Enter'){ release(); } });
+  window.addEventListener('keyup', function(e){ if(e.key===' '||e.key==='Enter'){ release(); } });
 
 
   /* ---- background music (your own audio file) ----
      Primary path: Web Audio (fetch + decode). It works on iPhone/Safari and Chrome because the
      AudioContext is unlocked by the first tap. Fallback: a plain <audio> element. */
-  var bgm = null, bgmOk = false, bgmFade = 0, bgmMode = '', bgmBuf = null, bgmGain = null, bgmSrc = null, bgmLoading = false, bgmStopT = 0;
+  var bgm = null, bgmOk = false, bgmFade = 0, bgmMode = '', bgmBuf = null, bgmGain = null, bgmSrc = null, bgmLoading = false, bgmStopT = 0, bgmRequested = false, bgmStarted = false;
   function bgmWarn(m, e){ try { console.warn('[bgm] ' + m, e || ''); } catch(_){} }
+  function bgmReady(){
+    bgmOk = true;
+    if(bgmRequested && !bgmStarted) bgmPlay();
+  }
   function bgmPrime(){
+    bgmRequested = true;
+    if(bgmOk){ if(!bgmStarted) bgmPlay(); return; }
     if(bgmLoading || !CONFIG.bgmFile) return;
     bgmLoading = true;
     try {
@@ -351,14 +358,14 @@ body.locked .sig.fixed{display:block}
       fetch(CONFIG.bgmFile)
         .then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
         .then(function(ab){ return new Promise(function(res, rej){ var q = pAc.decodeAudioData(ab, res, rej); if(q && q.catch) q.catch(rej); }); })
-        .then(function(b){ bgmBuf = b; bgmMode = 'web'; bgmOk = true; })
+        .then(function(b){ bgmBuf = b; bgmMode = 'web'; bgmReady(); })
         .catch(function(err){ bgmWarn('web audio path failed, trying <audio>', err); primeElement(); });
     } catch(e){ bgmWarn('prime failed', e); primeElement(); }
   }
   function primeElement(){
     try {
       bgm = new Audio(); bgm.preload = 'auto'; bgm.loop = true; bgm.muted = true; bgm.volume = 0;
-      bgm.addEventListener('canplay', function(){ bgmMode = 'el'; bgmOk = true; });
+      bgm.addEventListener('canplay', function(){ bgmMode = 'el'; bgmReady(); });
       bgm.addEventListener('error', function(){ bgmWarn('audio element error', bgm && bgm.error); bgmOk = false; bgm = null; });
       bgm.src = CONFIG.bgmFile;
       var pr = bgm.play(); if(pr && pr.catch) pr.catch(function(){});
@@ -387,6 +394,7 @@ body.locked .sig.fixed{display:block}
   }
   function bgmPlay(){
     if(!bgmOk) return false;
+    if(bgmStarted) return true;
     if(bgmMode === 'web'){
       try {
         if(pAc.state === 'suspended') pAc.resume();
