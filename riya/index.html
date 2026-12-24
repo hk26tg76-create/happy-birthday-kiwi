@@ -86,6 +86,7 @@ section{padding-block:clamp(3.5rem,11vh,6.5rem)}
   background:radial-gradient(circle,rgba(240,138,166,calc(.16 + var(--p)*.55)) 0,rgba(255,215,160,calc(var(--p)*.25)) 35%,transparent 68%);
   transform:scale(calc(.85 + var(--p)*.55));animation:breathe 3.4s ease-in-out infinite}
 @keyframes breathe{50%{filter:brightness(1.35)}}
+.seedbtn svg,.seedbtn .core{pointer-events:none}
 .seedbtn svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ring-bg{fill:none;stroke:rgba(246,232,238,.16);stroke-width:1.5}
 .ring{fill:none;stroke:var(--gold);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:326.7;stroke-dashoffset:calc(326.7*(1 - var(--p)));transform:rotate(-90deg);transform-origin:50% 50%}
@@ -226,7 +227,7 @@ body.locked .sig.fixed{display:block}
     pianoBpm: 62,
     pianoVolume: 0,       // 0 to 1; automatically halves when your song file is playing
     sign: 'Yours, Harshit',
-    finalLine: 'I'm sorry Riya',
+    finalLine: "I'm sorry Riya",
     holdMs: 3200,
     noteAfterMs: 21000
   };
@@ -279,261 +280,86 @@ body.locked .sig.fixed{display:block}
   }
 
 
-  /* ---- soft seed clicks while holding ---- */
-  var clickAcc = 0;
-  function seedClick(k){
-    if(!pAc || muted) return;
-    try {
-      if(pAc.state === 'suspended') pAc.resume();
-      var t = pAc.currentTime, len = Math.floor(pAc.sampleRate*.03), buf = pAc.createBuffer(1, len, pAc.sampleRate), d = buf.getChannelData(0);
-      for(var i=0;i<len;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/len, 4);
-      var src = pAc.createBufferSource(); src.buffer = buf;
-      var bp = pAc.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800 + Math.random()*1800 + k*1200; bp.Q.value = 3;
-      var g = pAc.createGain(); g.gain.value = .09 + k*.12;
-      src.connect(bp); bp.connect(g); g.connect(pAc.destination); src.start(t);
-    } catch(e){}
-  }
-
   /* ---- hold to open ---- */
   var seed = $('seed'), hint = $('hint');
   var p = 0, holding = false, last = 0, raf = 0, done = false, pulses = 0;
   function vib(ms){ try { if(navigator.vibrate) navigator.vibrate(ms); } catch(e){} }
   function paint(){ var e = p*p*(3-2*p); seed.style.setProperty('--p', e.toFixed(4)); }
   function tick(t){
-    var dt = Math.min(64, t - last); last = t;
-    p += holding ? dt/CONFIG.holdMs : -dt/(CONFIG.holdMs*.5);
-    p = Math.max(0, Math.min(1, p));
+    var dt = Math.max(0,t-last); last=t;
+    p = Math.max(0,Math.min(1,p+(holding?dt/CONFIG.holdMs:-dt/(CONFIG.holdMs*.5))));
     paint();
     if(holding){
-      clickAcc += dt/1000*(2.5 + 9*p);
-      if(clickAcc >= 1){ clickAcc = 0; seedClick(p); }
-      var stage = Math.floor(p*4);
-      if(stage > pulses){ pulses = stage; vib(18); }
-      hint.innerHTML = p < .34 ? 'Keep holding…' : p < .67 ? 'Something is happening…' : '<strong>Almost. Don\'t let go.</strong>';
+      var stage=Math.floor(p*4);
+      if(stage>pulses){pulses=stage;vib(18);}
+      hint.textContent=p<.34?'Keep holding…':p<.67?'Something is happening…':"Almost. Don't let go.";
     }
-    if(p >= 1){ cancelAnimationFrame(raf); raf = 0; reveal(); return; }
-    if(holding || p > 0){ raf = requestAnimationFrame(tick); } else { raf = 0; }
+    if(p>=1){raf=0;holding=false;reveal();return;}
+    raf=(holding||p>0)?requestAnimationFrame(tick):0;
   }
   function press(e){
-    if(done || holding) return;
-    if(e && e.preventDefault) e.preventDefault();
-    bgmPrime();
-    holding = true; last = performance.now();
-    if(!raf) raf = requestAnimationFrame(tick);
+    if(done||holding)return;
+    if(e&&e.preventDefault)e.preventDefault();
+    holding=true;last=performance.now();p=0;paint();
+    hint.textContent='Keep holding…';
+    if(!raf)raf=requestAnimationFrame(tick);
+    bgmPlay();
   }
   function release(){
-    if(!holding) return;
-    holding = false; pulses = 0;
-    if(!done && p > .05) hint.innerHTML = 'Once more. A little longer this time.';
+    if(!holding)return;
+    holding=false;pulses=0;
+    if(!done)hint.textContent='Once more. A little longer this time.';
   }
-  // Listen for release globally. This avoids mobile browsers cancelling a long press
-  // when pointer capture is lost as the finger moves slightly.
-  seed.addEventListener('pointerdown', press);
-  window.addEventListener('pointerup', release);
-  window.addEventListener('pointercancel', release);
-  seed.addEventListener('contextmenu', function(e){ e.preventDefault(); });
-  seed.addEventListener('keydown', function(e){ if((e.key===' '||e.key==='Enter') && !e.repeat){ press(e); } });
-  window.addEventListener('keyup', function(e){ if(e.key===' '||e.key==='Enter'){ release(); } });
+  if(window.PointerEvent){
+    seed.addEventListener('pointerdown',function(e){if(e.isPrimary&&e.button===0)press(e);});
+    window.addEventListener('pointerup',function(e){if(e.isPrimary)release();});
+    window.addEventListener('pointercancel',function(e){if(e.isPrimary)release();});
+  }else{
+    seed.addEventListener('touchstart',press,{passive:false});
+    window.addEventListener('touchend',release);
+    window.addEventListener('touchcancel',release);
+    seed.addEventListener('mousedown',press);
+    window.addEventListener('mouseup',release);
+  }
+  seed.addEventListener('contextmenu',function(e){e.preventDefault();});
+  seed.addEventListener('keydown',function(e){if((e.key===' '||e.key==='Enter')&&!e.repeat)press(e);});
+  window.addEventListener('keyup',function(e){if(e.key===' '||e.key==='Enter')release();});
+  window.addEventListener('blur',release);
+  document.addEventListener('visibilitychange',function(){if(document.hidden)release();});
 
-
-  /* ---- background music (your own audio file) ----
-     Primary path: Web Audio (fetch + decode). It works on iPhone/Safari and Chrome because the
-     AudioContext is unlocked by the first tap. Fallback: a plain <audio> element. */
-  var bgm = null, bgmOk = false, bgmFade = 0, bgmMode = '', bgmBuf = null, bgmGain = null, bgmSrc = null, bgmLoading = false, bgmStopT = 0, bgmRequested = false, bgmStarted = false;
-  function bgmWarn(m, e){ try { console.warn('[bgm] ' + m, e || ''); } catch(_){} }
-  function bgmReady(){
-    bgmOk = true;
-    if(bgmRequested && !bgmStarted) bgmPlay();
-  }
-  function bgmPrime(){
-    bgmRequested = true;
-    if(bgmOk){ if(!bgmStarted) bgmPlay(); return; }
-    if(bgmLoading || !CONFIG.bgmFile) return;
-    bgmLoading = true;
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if(!AC || !window.fetch){ primeElement(); return; }
-      pAc = pAc || new AC();
-      if(pAc.state === 'suspended') pAc.resume();
-      fetch(CONFIG.bgmFile)
-        .then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
-        .then(function(ab){ return new Promise(function(res, rej){ var q = pAc.decodeAudioData(ab, res, rej); if(q && q.catch) q.catch(rej); }); })
-        .then(function(b){ bgmBuf = b; bgmMode = 'web'; bgmReady(); })
-        .catch(function(err){ bgmWarn('web audio path failed, trying <audio>', err); primeElement(); });
-    } catch(e){ bgmWarn('prime failed', e); primeElement(); }
-  }
-  function primeElement(){
-    try {
-      bgm = new Audio(); bgm.preload = 'auto'; bgm.loop = true; bgm.muted = true; bgm.volume = 0;
-      bgm.addEventListener('canplay', function(){ bgmMode = 'el'; bgmReady(); });
-      bgm.addEventListener('error', function(){ bgmWarn('audio element error', bgm && bgm.error); bgmOk = false; bgm = null; });
-      bgm.src = CONFIG.bgmFile;
-      var pr = bgm.play(); if(pr && pr.catch) pr.catch(function(){});
-    } catch(e){ bgmWarn('element failed', e); bgm = null; }
-  }
-  function bgmFadeTo(target, ms){
-    if(bgmMode === 'web'){
-      if(!bgmGain || !bgmSrc) return;
-      try {
-        var t = pAc.currentTime, g = bgmGain.gain;
-        var v = g.value, n = 48, cv = new Float32Array(n);
-        for(var i=0;i<n;i++){ var k = i/(n-1), e = k*k*(3-2*k); cv[i] = v + (target - v)*e; }
-        g.cancelScheduledValues(t); g.setValueAtTime(v, t); g.setValueCurveAtTime(cv, t, Math.max(.05, ms/1000));
-        clearTimeout(bgmStopT);
-        if(target === 0){ var sNode = bgmSrc; bgmStopT = setTimeout(function(){ try{ sNode.stop(); }catch(e){} if(bgmSrc === sNode) bgmSrc = null; }, ms + 80); }
-      } catch(e){}
-      return;
-    }
-    if(!bgm) return;
-    cancelAnimationFrame(bgmFade);
-    var a = bgm, v0 = a.volume, t0 = performance.now();
-    (function st(tt){
-      var k = Math.min(1,(tt-t0)/ms); a.volume = Math.max(0,Math.min(1, v0 + (target-v0)*k));
-      if(k<1) bgmFade = requestAnimationFrame(st); else if(target===0){ try{ a.pause(); }catch(e){} }
-    })(t0);
+  /* Play the supplied audio directly from a user gesture; never depend on async decoding. */
+  var bgm=document.createElement('audio'), muted=false, pending=false;
+  bgm.preload='auto';bgm.loop=true;bgm.src=CONFIG.bgmFile;bgm.volume=CONFIG.bgmVolume;
+  document.body.appendChild(bgm);
+  function syncMusic(){
+    var playing=!bgm.paused&&!muted;
+    $('sfx').textContent=playing?'♪ Music on':muted?'♪ Music off':'♪ Tap for music';
+    $('mute').textContent=playing?'Sound off':'Sound on';
+    $('mute').setAttribute('aria-pressed',String(!playing));
   }
   function bgmPlay(){
-    if(!bgmOk) return false;
-    if(bgmStarted) return true;
-    if(bgmMode === 'web'){
-      try {
-        if(pAc.state === 'suspended') pAc.resume();
-        clearTimeout(bgmStopT);
-        if(bgmSrc){ try{ bgmSrc.stop(); }catch(e){} }
-        bgmSrc = pAc.createBufferSource(); bgmSrc.buffer = bgmBuf; bgmSrc.loop = true;
-        bgmGain = pAc.createGain(); bgmGain.gain.value = 0;
-        bgmSrc.connect(bgmGain); bgmGain.connect(pAc.destination);
-        bgmSrc.start(0, Math.max(0, Math.min(CONFIG.bgmStart || 0, bgmBuf.duration - 1)));
-        bgmFadeTo(muted ? 0.0001 : CONFIG.bgmVolume, 4000);
-        return true;
-      } catch(e){ bgmWarn('web play failed', e); return false; }
-    }
-    if(!bgm) return false;
-    try {
-      bgm.currentTime = CONFIG.bgmStart || 0; bgm.muted = false; bgm.volume = 0;
-      var pr = bgm.play();
-      if(pr && pr.catch) pr.catch(function(err){ bgmWarn('play blocked', err); if(!muted && !pOn) pianoStart(false); });
-      bgmFadeTo(muted ? 0.0001 : CONFIG.bgmVolume, 4000);
-      return true;
-    } catch(e){ bgmWarn('element play failed', e); return false; }
+    if(muted||pending||!bgm.paused)return;
+    try{
+      pending=true;
+      var result=bgm.play();
+      if(result&&result.then)result.then(function(){pending=false;syncMusic();},function(){pending=false;syncMusic();});
+      else{pending=false;syncMusic();}
+    }catch(e){pending=false;syncMusic();}
   }
-
-  /* ---- soft generative piano ---- */
-  var pAc = null, pMaster = null, pTimer = 0, pNext = 0, pStep = 0, pBar = 0, pOn = false, pLevel = 1;
-  var CHORDS = [[48,60,64,67,71],[45,57,60,64,67],[41,57,60,64,69],[43,59,62,64,67]];
-  var ARP = [0,1,2,3,4,3,2,1];
-  function mtof(m){ return 440*Math.pow(2,(m + (CONFIG.pianoKey||0) - 69)/12); }
-  function makeReverb(ctx){
-    var len = ctx.sampleRate*3.4, buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for(var c=0;c<2;c++){ var d = buf.getChannelData(c); for(var i=0;i<len;i++){ d[i] = (Math.random()*2-1)*Math.pow(1-i/len, 2.6); } }
-    var cv = ctx.createConvolver(); cv.buffer = buf; return cv;
+  function toggleMusic(){
+    if(!bgm.paused&&!muted){muted=true;bgm.pause();}
+    else{muted=false;bgmPlay();}
+    syncMusic();
   }
-  function pianoNote(midi, t, vel, dur){
-    var f = mtof(midi), o = pAc.createGain(), lp = pAc.createBiquadFilter();
-    lp.type = 'lowpass'; lp.frequency.value = 900 + vel*3200; lp.Q.value = .3;
-    o.gain.setValueAtTime(0, t);
-    o.gain.linearRampToValueAtTime(vel, t + .006);
-    o.gain.exponentialRampToValueAtTime(vel*.35, t + .35);
-    o.gain.exponentialRampToValueAtTime(.0001, t + dur);
-    [[1,1,0],[2,.32,3],[3,.12,-2],[4,.05,5]].forEach(function(h){
-      var os = pAc.createOscillator(), g = pAc.createGain();
-      os.type = 'sine'; os.frequency.value = f*h[0]; os.detune.value = h[2];
-      g.gain.value = h[1]; os.connect(g); g.connect(o); os.start(t); os.stop(t + dur + .1);
-    });
-    o.connect(lp); lp.connect(pMaster);
+  function startLanding(e){
+    if(e.target&&e.target.closest&&e.target.closest('#sfx,#mute'))return;
+    if(!muted)bgmPlay();
   }
-  function pianoSchedule(){
-    var spb = 60/CONFIG.pianoBpm/2;
-    while(pNext < pAc.currentTime + .5){
-      var ch = CHORDS[pBar % CHORDS.length], j = (Math.random()-.5)*.02, t = pNext + j, v;
-      var idx = ARP[pStep];
-      if(pStep === 0){ pianoNote(ch[0], t, .5, 4.2); pianoNote(ch[0]+12, t, .18, 3); }
-      else if(pStep === 4){ pianoNote(ch[0]+12, t, .16, 2.4); }
-      if(pStep !== 0){
-        v = .16 + Math.random()*.07 + (pStep%2?0:.03);
-        pianoNote(ch[idx] + 0, t, v, 2.6);
-      } else {
-        pianoNote(ch[1], t + .03, .2, 3);
-      }
-      // sparse melody an octave above
-      if((pStep === 0 || pStep === 3 || pStep === 6) && Math.random() < (pStep===0 ? .75 : .45)){
-        var mel = ch[2 + ((Math.random()*3)|0)] + 12;
-        pianoNote(mel, t + .015, .27 + Math.random()*.06, 3.4);
-      }
-      pNext += spb; pStep++;
-      if(pStep >= 8){ pStep = 0; pBar++; }
-    }
-  }
-  function pianoStart(withSong){
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext; if(!AC) return;
-      pAc = pAc || new AC(); if(pAc.state === 'suspended') pAc.resume();
-      pLevel = (CONFIG.pianoVolume||1) * (withSong ? .5 : 1);
-      var comp = pAc.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3;
-      var dry = pAc.createGain(), wet = pAc.createGain(), rv = makeReverb(pAc);
-      pMaster = pAc.createGain(); pMaster.gain.value = 0;
-      dry.gain.value = .72; wet.gain.value = .55;
-      pMaster.connect(dry); pMaster.connect(rv); rv.connect(wet);
-      dry.connect(comp); wet.connect(comp); comp.connect(pAc.destination);
-      pMaster.gain.linearRampToValueAtTime(muted ? 0 : .5*pLevel, pAc.currentTime + 3);
-      pNext = pAc.currentTime + .15; pStep = 0; pBar = 0; pOn = true;
-      pianoSchedule(); pTimer = setInterval(pianoSchedule, 120);
-    } catch(e){}
-  }
-  function pianoStop(ms){
-    if(!pOn) return; pOn = false; clearInterval(pTimer);
-    var m = pMaster, ctx = pAc;
-    try { m.gain.cancelScheduledValues(ctx.currentTime); m.gain.setValueAtTime(m.gain.value, ctx.currentTime); m.gain.linearRampToValueAtTime(0, ctx.currentTime + (ms||1)/1000); } catch(e){}
-  }
-
-  /* ---- soft sound (starts only after the hold, which is a real tap) ---- */
-  var ac = null, master = null, muted = false;
-  function chime(){
-    try {
-      var AC = window.AudioContext || window.webkitAudioContext; if(!AC) return;
-      ac = ac || new AC(); if(ac.state === 'suspended') ac.resume();
-      master = ac.createGain(); master.gain.value = 0; master.connect(ac.destination);
-      var now = ac.currentTime;
-      master.gain.linearRampToValueAtTime(muted ? 0 : .06, now + 5);
-      [174.61, 261.63, 329.63, 392.0, 523.25].forEach(function(f, i){
-        var o = ac.createOscillator(), gn = ac.createGain();
-        o.type = i % 2 ? 'sine' : 'triangle'; o.frequency.value = f;
-        o.detune.value = (i - 2) * 4;
-        gn.gain.value = .22 / (1 + i*.35);
-        o.connect(gn); gn.connect(master); o.start(now + i*.5);
-      });
-    } catch(e){}
-  }
-  function setMute(m){
-    muted = m; var b = $('mute');
-    b.textContent = m ? 'Sound on' : 'Sound off'; b.setAttribute('aria-pressed', String(m));
-    $('sfx').textContent = m ? '♪ Music off' : '♪ Music on';
-    if(master && ac){ master.gain.cancelScheduledValues(ac.currentTime); master.gain.linearRampToValueAtTime(m ? 0 : .06, ac.currentTime + .5); }
-    if(pMaster && pAc && pOn){ pMaster.gain.cancelScheduledValues(pAc.currentTime); pMaster.gain.linearRampToValueAtTime(m ? 0 : .5*pLevel, pAc.currentTime + .5); }
-    if(bgmMode === 'web'){ if(bgmSrc) bgmFadeTo(m ? 0.0001 : CONFIG.bgmVolume, 500); }
-    else if(bgm && !bgm.paused){ bgmFadeTo(m ? 0.0001 : CONFIG.bgmVolume, 500); if(!m) bgm.muted = false; }
-  }
-  $('mute').addEventListener('click', function(){ setMute(!muted); });
-
-  /* iOS only unlocks audio after a finished tap, so keep nudging the context awake */
-  ['pointerup','touchend','click','keyup'].forEach(function(ev){
-    window.addEventListener(ev, function(){ try{ if(pAc && pAc.state === 'suspended') pAc.resume(); }catch(e){} }, true);
-  });
-
-  /* ---- music on the landing page: starts on the first tap/key (browsers require it) ---- */
-  function startLanding(){
-    if(!muted && !done){ bgmPrime(); }
-  }
-  ['pointerdown','keydown','touchend'].forEach(function(ev){
-    window.addEventListener(ev, function once(){ window.removeEventListener(ev, once, true); startLanding(); }, true);
-  });
-  $('sfx').addEventListener('click', function(){
-    if(!pOn && !muted){ return; }
-    setMute(!muted);
-    if(!muted && !done) bgmPrime();
-  });
-
-
+  ['pointerup','touchend','click','keydown'].forEach(function(ev){window.addEventListener(ev,startLanding,true);});
+  ['playing','pause','error'].forEach(function(ev){bgm.addEventListener(ev,syncMusic);});
+  $('sfx').addEventListener('click',toggleMusic);
+  $('mute').addEventListener('click',toggleMusic);
+  syncMusic();
 
   /* ---- cherry blossom petals ---- */
   var pc = $('petals'), px = pc.getContext('2d'), sprites = [], petals = [], petalRaf = 0, pLast = 0, pT = 0, pFade = 0, PW = 0, PH = 0, PD = 1;
@@ -640,7 +466,7 @@ body.locked .sig.fixed{display:block}
     cancelAnimationFrame(petalRaf); petalRaf = 0; pc.classList.remove('on'); px.clearRect(0,0,pc.width,pc.height);
   }
   window.addEventListener('resize', function(){ if(petalRaf) sizePetals(); });
-  petalsStart(true);
+  try{petalsStart(true);}catch(e){}
 
   /* ---- reveal ---- */
   var stageEl = $('stage'), veil = $('veil'), note = $('note'), top = $('hudTop'), timers = [];
@@ -671,7 +497,6 @@ body.locked .sig.fixed{display:block}
 
   function reveal(){
     done = true; vib([40,60,90]);
-    if(bgmOk) pianoStop(1500);
     veil.classList.add('on');
     later(function(){ veil.classList.add('say'); }, 150);
     later(function(){
@@ -680,7 +505,7 @@ body.locked .sig.fixed{display:block}
         (function(){
           veil.classList.remove('on','say');
           top.classList.add('on');
-          petalsStart();
+          try{petalsStart();}catch(e){}
           bgmPlay();
           later(function(){ note.classList.add('on'); }, CONFIG.noteAfterMs);
         })();
@@ -691,18 +516,14 @@ body.locked .sig.fixed{display:block}
   function leave(){
     clearTimers();
     note.classList.remove('on'); top.classList.remove('on');
-    bgmFadeTo(0, 1200); pianoStop(1500);
     veil.classList.add('on');
     later(function(){
-      petalsStop(); stageEl.classList.remove('on','vis'); stageEl.innerHTML = '';
+      try{petalsStop();}catch(e){} stageEl.classList.remove('on','vis'); stageEl.innerHTML = '';
       document.body.classList.remove('locked');
       veil.classList.remove('on','say');
-      if(master && ac){ try{ master.gain.cancelScheduledValues(ac.currentTime); master.gain.linearRampToValueAtTime(0, ac.currentTime + .6); }catch(e){} }
-      bgmFadeTo(0, 800); pianoStop(800);
       p = 0; done = false; holding = false; paint();
       hint.innerHTML = 'Hold again, if you like.';
-      if(!muted && !pOn) pianoStart(false);
-      petalsStart(true);
+      try{petalsStart(true);}catch(e){}
     }, 1300);
   }
 
