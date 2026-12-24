@@ -224,7 +224,7 @@ body.locked .sig.fixed{display:block}
     bgmVolume: .85,
     pianoKey: 0,          // transpose the soft piano by semitones to match your song's key
     pianoBpm: 62,
-    pianoVolume: 1,       // 0 to 1; automatically halves when your song file is playing
+    pianoVolume: 0,       // 0 to 1; automatically halves when your song file is playing
     sign: 'Yours, Harshit',
     finalLine: 'Happy Birthday Kiwi',
     holdMs: 3200,
@@ -514,7 +514,7 @@ body.locked .sig.fixed{display:block}
 
   /* ---- music on the landing page: starts on the first tap/key (browsers require it) ---- */
   function startLanding(){
-    if(!pOn && !muted && !done){ pianoStart(false); $('sfx').textContent = '♪ Music on'; }
+    if(!muted && !done){ bgmPrime(); }
   }
   ['pointerdown','keydown','touchend'].forEach(function(ev){
     window.addEventListener(ev, function once(){ window.removeEventListener(ev, once, true); startLanding(); }, true);
@@ -522,7 +522,7 @@ body.locked .sig.fixed{display:block}
   $('sfx').addEventListener('click', function(){
     if(!pOn && !muted){ return; }
     setMute(!muted);
-    if(!muted && !pOn && !done) pianoStart(false);
+    if(!muted && !done) bgmPrime();
   });
 
 
@@ -673,7 +673,7 @@ body.locked .sig.fixed{display:block}
           veil.classList.remove('on','say');
           top.classList.add('on');
           petalsStart();
-          if(!bgmPlay() && !muted && !pOn) pianoStart(false);
+          bgmPlay();
           later(function(){ note.classList.add('on'); }, CONFIG.noteAfterMs);
         })();
       });
